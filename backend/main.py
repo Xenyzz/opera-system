@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text, inspect
@@ -6,12 +5,22 @@ from sqlalchemy import text, inspect
 from database import get_db, engine, Base
 import models
 
+from routers import auth, admin
+
 
 app = FastAPI(
     title="Restaurant Management System",
     description="Restaurant ordering and management API",
     version="1.0.0"
 )
+
+
+# ==========================================
+# ROUTERS
+# ==========================================
+
+app.include_router(auth.router)
+app.include_router(admin.router)
 
 
 # ==========================================
