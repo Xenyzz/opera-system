@@ -1,15 +1,18 @@
+
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from database import get_db
+
 from models.bill import Bill, BillItem
 from models.restaurant_table import RestaurantTable
 from models.menu import MenuItem, MenuVariant
 from models.user import User
 
 from routers.auth import require_roles
+
 from schemas.bill import (
     BillCreate,
     BillItemCreate,
@@ -24,23 +27,41 @@ router = APIRouter(
     tags=["Bills"]
 )
 
+
 CENT = Decimal("0.01")
 
 
-def calculate_bill(bill: Bill, items: list[BillItem]):
+# ==========================================
+# РАСЧЁТ СУММЫ ЧЕКА
+# ==========================================
+
+def calculate_bill(
+    bill: Bill,
+    items: list[BillItem]
+):
     subtotal = sum(
         (
             item.unit_price * item.quantity
             for item in items
         ),
         Decimal("0.00")
-    ).quantize(CENT, rounding=ROUND_HALF_UP)
+    ).quantize(
+        CENT,
+        rounding=ROUND_HALF_UP
+    )
 
     discount_amount = (
-        subtotal * bill.discount_percent / Decimal("100")
-    ).quantize(CENT, rounding=ROUND_HALF_UP)
+        subtotal
+        * bill.discount_percent
+        / Decimal("100")
+    ).quantize(
+        CENT,
+        rounding=ROUND_HALF_UP
+    )
 
-    total = (subtotal - discount_amount).quantize(
+    total = (
+        subtotal - discount_amount
+    ).quantize(
         CENT,
         rounding=ROUND_HALF_UP
     )
@@ -48,7 +69,14 @@ def calculate_bill(bill: Bill, items: list[BillItem]):
     return subtotal, discount_amount, total
 
 
-def serialize_bill(db: Session, bill: Bill):
+# ==========================================
+# ПОДГОТОВКА ЧЕКА ДЛЯ ОТВЕТА API
+# ==========================================
+
+def serialize_bill(
+    db: Session,
+    bill: Bill
+):
     items = (
         db.query(BillItem)
         .filter(
@@ -78,6 +106,10 @@ def serialize_bill(db: Session, bill: Bill):
     }
 
 
+# ==========================================
+# СОЗДАНИЕ ЧЕКА
+# ==========================================
+
 @router.post(
     "",
     response_model=BillResponse,
@@ -86,11 +118,17 @@ def serialize_bill(db: Session, bill: Bill):
 def create_bill(
     data: BillCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("waiter"))
+    current_user: User = Depends(
+        require_roles("waiter")
+    )
 ):
-    table = db.query(RestaurantTable).filter(
-        RestaurantTable.id == data.table_id
-    ).first()
+    table = (
+        db.query(RestaurantTable)
+        .filter(
+            RestaurantTable.id == data.table_id
+        )
+        .first()
+    )
 
     if table is None:
         raise HTTPException(
@@ -115,6 +153,7 @@ def create_bill(
 
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Could not create bill"
@@ -122,6 +161,10 @@ def create_bill(
 
     return serialize_bill(db, bill)
 
+
+# ==========================================
+# ПОЛУЧЕНИЕ ВСЕХ ЧЕКОВ СТОЛА
+# ==========================================
 
 @router.get(
     "/table/{table_id}",
@@ -134,9 +177,13 @@ def get_table_bills(
         require_roles("admin", "waiter")
     )
 ):
-    table = db.query(RestaurantTable).filter(
-        RestaurantTable.id == table_id
-    ).first()
+    table = (
+        db.query(RestaurantTable)
+        .filter(
+            RestaurantTable.id == table_id
+        )
+        .first()
+    )
 
     if table is None:
         raise HTTPException(
@@ -146,8 +193,12 @@ def get_table_bills(
 
     bills = (
         db.query(Bill)
-        .filter(Bill.table_id == table_id)
-        .order_by(Bill.created_at.desc())
+        .filter(
+            Bill.table_id == table_id
+        )
+        .order_by(
+            Bill.created_at.desc()
+        )
         .all()
     )
 
@@ -156,6 +207,10 @@ def get_table_bills(
         for bill in bills
     ]
 
+
+# ==========================================
+# ПОЛУЧЕНИЕ ОДНОГО ЧЕКА
+# ==========================================
 
 @router.get(
     "/{bill_id}",
@@ -168,9 +223,13 @@ def get_bill(
         require_roles("admin", "waiter")
     )
 ):
-    bill = db.query(Bill).filter(
-        Bill.id == bill_id
-    ).first()
+    bill = (
+        db.query(Bill)
+        .filter(
+            Bill.id == bill_id
+        )
+        .first()
+    )
 
     if bill is None:
         raise HTTPException(
@@ -181,6 +240,9 @@ def get_bill(
     return serialize_bill(db, bill)
 
 
+# ==========================================
+# ДОБАВЛЕНИЕ ПОЗИЦИИ В ЧЕК
+# ==========================================
 
 @router.post(
     "/{bill_id}/items",
@@ -191,11 +253,18 @@ def add_bill_item(
     bill_id: int,
     data: BillItemCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("waiter"))
+    current_user: User = Depends(
+        require_roles("waiter")
+    )
 ):
-    bill = db.query(Bill).filter(
-        Bill.id == bill_id
-    ).with_for_update().first()
+    bill = (
+        db.query(Bill)
+        .filter(
+            Bill.id == bill_id
+        )
+        .with_for_update()
+        .first()
+    )
 
     if bill is None:
         raise HTTPException(
@@ -209,16 +278,20 @@ def add_bill_item(
             detail="Cannot modify a bill that is not open"
         )
 
-    # ==========================================
-    # ВАРИАНТ 1: ПОЗИЦИЯ ИЗ МЕНЮ
-    # ==========================================
+    # --------------------------------------
+    # ПОЗИЦИЯ ИЗ МЕНЮ
+    # --------------------------------------
 
     if data.menu_item_id is not None:
 
-        menu_item = db.query(MenuItem).filter(
-            MenuItem.id == data.menu_item_id,
-            MenuItem.is_active.is_(True)
-        ).first()
+        menu_item = (
+            db.query(MenuItem)
+            .filter(
+                MenuItem.id == data.menu_item_id,
+                MenuItem.is_active.is_(True)
+            )
+            .first()
+        )
 
         if menu_item is None:
             raise HTTPException(
@@ -230,20 +303,23 @@ def add_bill_item(
         target_station = menu_item.item_type
         unit_price = menu_item.price
 
-        # Время ожидания автоматически берётся из меню
+        # Время ожидания берётся из меню.
         wait_minutes = menu_item.wait_minutes
 
         variant_name = None
         variant_id = None
 
-        # Проверяем выбранную вариацию
         if data.variant_id is not None:
 
-            variant = db.query(MenuVariant).filter(
-                MenuVariant.id == data.variant_id,
-                MenuVariant.menu_item_id == menu_item.id,
-                MenuVariant.is_active.is_(True)
-            ).first()
+            variant = (
+                db.query(MenuVariant)
+                .filter(
+                    MenuVariant.id == data.variant_id,
+                    MenuVariant.menu_item_id == menu_item.id,
+                    MenuVariant.is_active.is_(True)
+                )
+                .first()
+            )
 
             if variant is None:
                 raise HTTPException(
@@ -251,17 +327,17 @@ def add_bill_item(
                     detail="Variant not found or inactive"
                 )
 
-            variant_name = variant.name
             variant_id = variant.id
+            variant_name = variant.name
 
-            # Если у вариации есть отдельная цена,
-            # используем её вместо базовой цены блюда
             if variant.price_override is not None:
                 unit_price = variant.price_override
 
-    # ==========================================
-    # ВАРИАНТ 2: ПОЗИЦИЯ ВВЕДЕНА ВРУЧНУЮ
-    # ==========================================
+        menu_item_id = menu_item.id
+
+    # --------------------------------------
+    # РУЧНАЯ ПОЗИЦИЯ
+    # --------------------------------------
 
     else:
 
@@ -269,12 +345,11 @@ def add_bill_item(
         target_station = data.target_station
         unit_price = data.custom_price
 
-        # У ручной позиции время ожидания неизвестно
         wait_minutes = None
 
         variant_name = None
         variant_id = None
-        menu_item = None
+        menu_item_id = None
 
         if not item_name:
             raise HTTPException(
@@ -282,13 +357,13 @@ def add_bill_item(
                 detail="Custom item name cannot be empty"
             )
 
-    # ==========================================
-    # СОЗДАНИЕ ПОЗИЦИИ В ЧЕКЕ
-    # ==========================================
+    # --------------------------------------
+    # СОЗДАНИЕ ПОЗИЦИИ
+    # --------------------------------------
 
     item = BillItem(
         bill_id=bill.id,
-        menu_item_id=menu_item.id if menu_item else None,
+        menu_item_id=menu_item_id,
         variant_id=variant_id,
         added_by=current_user.id,
         item_name=item_name,
@@ -303,11 +378,13 @@ def add_bill_item(
 
     try:
         db.add(item)
+
         db.commit()
         db.refresh(item)
 
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Could not add item to bill"
@@ -315,6 +392,10 @@ def add_bill_item(
 
     return serialize_bill(db, bill)
 
+
+# ==========================================
+# ИЗМЕНЕНИЕ ПОЗИЦИИ В ЧЕКЕ
+# ==========================================
 
 @router.patch(
     "/{bill_id}/items/{item_id}",
@@ -325,11 +406,15 @@ def update_bill_item(
     item_id: int,
     data: BillItemUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("waiter"))
+    current_user: User = Depends(
+        require_roles("waiter")
+    )
 ):
     bill = (
         db.query(Bill)
-        .filter(Bill.id == bill_id)
+        .filter(
+            Bill.id == bill_id
+        )
         .with_for_update()
         .first()
     )
@@ -346,10 +431,16 @@ def update_bill_item(
             detail="Cannot modify a bill that is not open"
         )
 
-    item = db.query(BillItem).filter(
-        BillItem.id == item_id,
-        BillItem.bill_id == bill_id
-    ).first()
+    item = (
+        db.query(BillItem)
+        .filter(
+            BillItem.id == item_id,
+            BillItem.bill_id == bill_id,
+            BillItem.is_deleted.is_(False)
+        )
+        .with_for_update()
+        .first()
+    )
 
     if item is None:
         raise HTTPException(
@@ -357,31 +448,107 @@ def update_bill_item(
             detail="Bill item not found"
         )
 
-    # Защита: нельзя незаметно изменить уже отправленную позицию
-    production_item = db.query(OrderItem).filter(
-        OrderItem.bill_item_id == item.id
-    ).first()
-
-    if production_item is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This item has already been sent to production "
-                "and cannot be edited"
-            )
+    try:
+        update_data = data.model_dump(
+            exclude_unset=True
         )
 
-    update_data = data.model_dump(exclude_unset=True)
+        # ----------------------------------
+        # ИЗМЕНЕНИЕ КОЛИЧЕСТВА
+        # ----------------------------------
 
-    for field, value in update_data.items():
-        setattr(item, field, value)
+        if "quantity" in update_data:
+            item.quantity = update_data["quantity"]
 
-    try:
+        # ----------------------------------
+        # ИЗМЕНЕНИЕ КАРТЫ / ПОДАЧИ
+        # ----------------------------------
+
+        if "course_number" in update_data:
+            item.course_number = update_data["course_number"]
+
+        # ----------------------------------
+        # ИЗМЕНЕНИЕ КОММЕНТАРИЯ
+        # ----------------------------------
+
+        if "waiter_comment" in update_data:
+            item.waiter_comment = update_data["waiter_comment"]
+
+        # ----------------------------------
+        # ИЗМЕНЕНИЕ ВАРИАЦИИ
+        # ----------------------------------
+
+        if "variant_id" in update_data:
+
+            new_variant_id = update_data["variant_id"]
+
+            # Ручная позиция не может иметь вариацию.
+            if item.menu_item_id is None:
+                if new_variant_id is not None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Custom items cannot have variants"
+                    )
+
+            else:
+                menu_item = (
+                    db.query(MenuItem)
+                    .filter(
+                        MenuItem.id == item.menu_item_id
+                    )
+                    .first()
+                )
+
+                if menu_item is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Original menu item not found"
+                    )
+
+                # Сброс вариации.
+                if new_variant_id is None:
+
+                    item.variant_id = None
+                    item.variant_name = None
+                    item.unit_price = menu_item.price
+
+                # Установка новой вариации.
+                else:
+
+                    variant = (
+                        db.query(MenuVariant)
+                        .filter(
+                            MenuVariant.id == new_variant_id,
+                            MenuVariant.menu_item_id == menu_item.id,
+                            MenuVariant.is_active.is_(True)
+                        )
+                        .first()
+                    )
+
+                    if variant is None:
+                        raise HTTPException(
+                            status_code=404,
+                            detail="Variant not found or inactive"
+                        )
+
+                    item.variant_id = variant.id
+                    item.variant_name = variant.name
+
+                    if variant.price_override is not None:
+                        item.unit_price = variant.price_override
+                    else:
+                        item.unit_price = menu_item.price
+
         db.commit()
         db.refresh(item)
 
+    except HTTPException:
+        db.rollback()
+        raise
+
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Could not update bill item"
@@ -389,6 +556,10 @@ def update_bill_item(
 
     return serialize_bill(db, bill)
 
+
+# ==========================================
+# УДАЛЕНИЕ ПОЗИЦИИ ИЗ ЧЕКА
+# ==========================================
 
 @router.delete(
     "/{bill_id}/items/{item_id}",
@@ -398,11 +569,15 @@ def delete_bill_item(
     bill_id: int,
     item_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("waiter"))
+    current_user: User = Depends(
+        require_roles("waiter")
+    )
 ):
     bill = (
         db.query(Bill)
-        .filter(Bill.id == bill_id)
+        .filter(
+            Bill.id == bill_id
+        )
         .with_for_update()
         .first()
     )
@@ -419,10 +594,16 @@ def delete_bill_item(
             detail="Cannot modify a bill that is not open"
         )
 
-    item = db.query(BillItem).filter(
-        BillItem.id == item_id,
-        BillItem.bill_id == bill_id
-    ).first()
+    item = (
+        db.query(BillItem)
+        .filter(
+            BillItem.id == item_id,
+            BillItem.bill_id == bill_id,
+            BillItem.is_deleted.is_(False)
+        )
+        .with_for_update()
+        .first()
+    )
 
     if item is None:
         raise HTTPException(
@@ -430,26 +611,16 @@ def delete_bill_item(
             detail="Bill item not found"
         )
 
-    # Защита от удаления позиции, которая уже отправлена
-    production_item = db.query(OrderItem).filter(
-        OrderItem.bill_item_id == item.id
-    ).first()
-
-    if production_item is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "This item has already been sent to production "
-                "and cannot be deleted"
-            )
-        )
-
     try:
-        db.delete(item)
+        # Не удаляем запись физически.
+        # Она понадобится для сравнения при повторной отправке.
+        item.is_deleted = True
+
         db.commit()
 
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Could not delete bill item"

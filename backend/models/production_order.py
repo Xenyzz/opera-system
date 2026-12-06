@@ -57,6 +57,13 @@ class ProductionOrder(Base):
         nullable=False
     )
 
+    # Подразделение может скрыть весь заказ только у себя.
+    is_hidden: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false")
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -100,10 +107,7 @@ class OrderItem(Base):
 
     production_order_id: Mapped[int] = mapped_column(
         BigInteger,
-        ForeignKey(
-            "production_orders.id",
-            ondelete="RESTRICT"
-        ),
+        ForeignKey("production_orders.id", ondelete="RESTRICT"),
         nullable=False
     )
 
@@ -143,7 +147,16 @@ class OrderItem(Base):
         nullable=True
     )
 
+    # Локальное скрытие позиции кухней или баром.
     is_hidden: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false")
+    )
+
+    # Отмена позиции официантом при повторной отправке.
+    # Это не статус приготовления.
+    is_cancelled: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         server_default=text("false")

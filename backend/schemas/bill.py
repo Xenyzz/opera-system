@@ -3,11 +3,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator
+)
 
 
 class BillCreate(BaseModel):
     table_id: int = Field(gt=0)
+
     discount_percent: Decimal = Field(
         default=Decimal("0"),
         ge=0,
@@ -17,22 +23,38 @@ class BillCreate(BaseModel):
 
 
 class BillItemCreate(BaseModel):
-    menu_item_id: int | None = Field(default=None, gt=0)
-    variant_id: int | None = Field(default=None, gt=0)
+    menu_item_id: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+    variant_id: int | None = Field(
+        default=None,
+        gt=0
+    )
 
     custom_name: str | None = Field(
         default=None,
         min_length=1,
         max_length=150
     )
+
     custom_price: Decimal | None = Field(
         default=None,
         ge=0,
         decimal_places=2
     )
 
-    quantity: int = Field(default=1, gt=0)
-    course_number: int | None = Field(default=None, gt=0)
+    quantity: int = Field(
+        default=1,
+        gt=0
+    )
+
+    course_number: int | None = Field(
+        default=None,
+        gt=0
+    )
+
     waiter_comment: str | None = None
 
     target_station: Literal["kitchen", "bar"] | None = None
@@ -76,14 +98,19 @@ class BillItemResponse(BaseModel):
     id: int
     menu_item_id: int | None
     variant_id: int | None
+
     item_name: str
     variant_name: str | None
+
     unit_price: Decimal
     quantity: int
+
     course_number: int | None
     wait_minutes: int | None
+
     waiter_comment: str | None
     target_station: str
+
     created_at: datetime
 
 
@@ -91,6 +118,7 @@ class BillResponse(BaseModel):
     id: int
     table_id: int
     created_by: int
+
     status: str
     discount_percent: Decimal
     created_at: datetime
@@ -103,12 +131,36 @@ class BillResponse(BaseModel):
 
 
 class BillItemUpdate(BaseModel):
-    quantity: int | None = Field(default=None, gt=0)
-    course_number: int | None = Field(default=None, gt=0)
+    quantity: int | None = Field(
+        default=None,
+        gt=0
+    )
+
+    course_number: int | None = Field(
+        default=None,
+        gt=0
+    )
+
     waiter_comment: str | None = None
+
+    # Если поле не передано — вариация не меняется.
+    # Если передано null — вариация сбрасывается.
+    # Если передан ID — устанавливается новая вариация.
+    variant_id: int | None = Field(
+        default=None,
+        gt=0
+    )
 
     @model_validator(mode="after")
     def validate_update(self):
         if not self.model_fields_set:
-            raise ValueError("At least one field must be provided")
+            raise ValueError(
+                "At least one field must be provided"
+            )
+
+        if "quantity" in self.model_fields_set and self.quantity is None:
+            raise ValueError(
+                "Quantity cannot be null"
+            )
+
         return self
