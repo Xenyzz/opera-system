@@ -8,7 +8,6 @@ from models.bill import Bill, BillItem
 from models.restaurant_table import RestaurantTable
 from models.menu import MenuItem, MenuVariant
 from models.user import User
-from models.production_order import OrderItem
 
 from routers.auth import require_roles
 from schemas.bill import (
@@ -52,7 +51,10 @@ def calculate_bill(bill: Bill, items: list[BillItem]):
 def serialize_bill(db: Session, bill: Bill):
     items = (
         db.query(BillItem)
-        .filter(BillItem.bill_id == bill.id)
+        .filter(
+            BillItem.bill_id == bill.id,
+            BillItem.is_deleted.is_(False)
+        )
         .order_by(BillItem.id)
         .all()
     )
@@ -179,6 +181,7 @@ def get_bill(
     return serialize_bill(db, bill)
 
 
+
 @router.post(
     "/{bill_id}/items",
     response_model=BillResponse,
@@ -206,7 +209,12 @@ def add_bill_item(
             detail="Cannot modify a bill that is not open"
         )
 
+    # ==========================================
+    # ВАРИАНТ 1: ПОЗИЦИЯ ИЗ МЕНЮ
+    # ==========================================
+
     if data.menu_item_id is not None:
+
         menu_item = db.query(MenuItem).filter(
             MenuItem.id == data.menu_item_id,
             MenuItem.is_active.is_(True)
@@ -221,10 +229,16 @@ def add_bill_item(
         item_name = menu_item.name
         target_station = menu_item.item_type
         unit_price = menu_item.price
+
+        # Время ожидания автоматически берётся из меню
+        wait_minutes = menu_item.wait_minutes
+
         variant_name = None
         variant_id = None
 
+        # Проверяем выбранную вариацию
         if data.variant_id is not None:
+
             variant = db.query(MenuVariant).filter(
                 MenuVariant.id == data.variant_id,
                 MenuVariant.menu_item_id == menu_item.id,
@@ -240,13 +254,24 @@ def add_bill_item(
             variant_name = variant.name
             variant_id = variant.id
 
+            # Если у вариации есть отдельная цена,
+            # используем её вместо базовой цены блюда
             if variant.price_override is not None:
                 unit_price = variant.price_override
 
+    # ==========================================
+    # ВАРИАНТ 2: ПОЗИЦИЯ ВВЕДЕНА ВРУЧНУЮ
+    # ==========================================
+
     else:
+
         item_name = data.custom_name.strip()
         target_station = data.target_station
         unit_price = data.custom_price
+
+        # У ручной позиции время ожидания неизвестно
+        wait_minutes = None
+
         variant_name = None
         variant_id = None
         menu_item = None
@@ -256,6 +281,10 @@ def add_bill_item(
                 status_code=422,
                 detail="Custom item name cannot be empty"
             )
+
+    # ==========================================
+    # СОЗДАНИЕ ПОЗИЦИИ В ЧЕКЕ
+    # ==========================================
 
     item = BillItem(
         bill_id=bill.id,
@@ -267,7 +296,7 @@ def add_bill_item(
         unit_price=unit_price,
         quantity=data.quantity,
         course_number=data.course_number,
-        wait_minutes=data.wait_minutes,
+        wait_minutes=wait_minutes,
         waiter_comment=data.waiter_comment,
         target_station=target_station
     )
@@ -285,6 +314,7 @@ def add_bill_item(
         )
 
     return serialize_bill(db, bill)
+
 
 @router.patch(
     "/{bill_id}/items/{item_id}",

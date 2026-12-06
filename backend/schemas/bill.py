@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -32,7 +33,6 @@ class BillItemCreate(BaseModel):
 
     quantity: int = Field(default=1, gt=0)
     course_number: int | None = Field(default=None, gt=0)
-    wait_minutes: int | None = Field(default=None, ge=0)
     waiter_comment: str | None = None
 
     target_station: Literal["kitchen", "bar"] | None = None
@@ -105,7 +105,6 @@ class BillResponse(BaseModel):
 class BillItemUpdate(BaseModel):
     quantity: int | None = Field(default=None, gt=0)
     course_number: int | None = Field(default=None, gt=0)
-    wait_minutes: int | None = Field(default=None, ge=0)
     waiter_comment: str | None = None
 
     @model_validator(mode="after")

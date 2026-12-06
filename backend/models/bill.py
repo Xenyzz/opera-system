@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     SmallInteger,
     Integer,
     String,
@@ -85,6 +86,12 @@ class Bill(Base):
 
 class BillItem(Base):
     __tablename__ = "bill_items"
+
+    is_deleted: Mapped[bool] = mapped_column(
+    Boolean,
+    nullable=False,
+    server_default=text("false")
+    )
 
     __table_args__ = (
         CheckConstraint(

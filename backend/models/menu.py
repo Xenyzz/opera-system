@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    Integer,
     String,
     Text,
     Boolean,
@@ -31,6 +32,10 @@ class MenuItem(Base):
             "item_type IN ('kitchen', 'bar')",
             name="menu_items_item_type_check"
         ),
+        CheckConstraint(
+            "wait_minutes IS NULL OR wait_minutes >= 0",
+            name="menu_items_wait_minutes_check"
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -57,6 +62,11 @@ class MenuItem(Base):
     item_type: Mapped[str] = mapped_column(
         String(20),
         nullable=False
+    )
+
+    wait_minutes: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
     )
 
     is_active: Mapped[bool] = mapped_column(

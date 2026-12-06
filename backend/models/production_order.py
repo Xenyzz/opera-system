@@ -7,9 +7,11 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Boolean,
     DateTime,
     ForeignKey,
     CheckConstraint,
+    UniqueConstraint,
     text
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -25,10 +27,10 @@ class ProductionOrder(Base):
             "order_type IN ('kitchen', 'bar')",
             name="production_orders_order_type_check"
         ),
-        CheckConstraint(
-            "status IN ('new', 'accepted', 'preparing', "
-            "'ready', 'completed', 'cancelled')",
-            name="production_orders_status_check"
+        UniqueConstraint(
+            "bill_id",
+            "order_type",
+            name="production_orders_bill_station_key"
         ),
     )
 
@@ -49,12 +51,6 @@ class ProductionOrder(Base):
         nullable=False
     )
 
-    status: Mapped[str] = mapped_column(
-        String(20),
-        nullable=False,
-        server_default=text("'new'")
-    )
-
     created_by: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("users.id", ondelete="RESTRICT"),
@@ -73,21 +69,6 @@ class ProductionOrder(Base):
         server_default=text("now()")
     )
 
-    accepted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True
-    )
-
-    ready_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True
-    )
-
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True
-    )
-
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -104,6 +85,10 @@ class OrderItem(Base):
         CheckConstraint(
             "wait_minutes IS NULL OR wait_minutes >= 0",
             name="order_items_wait_minutes_check"
+        ),
+        UniqueConstraint(
+            "bill_item_id",
+            name="order_items_bill_item_id_key"
         ),
     )
 
@@ -156,6 +141,12 @@ class OrderItem(Base):
     waiter_comment: Mapped[str | None] = mapped_column(
         Text,
         nullable=True
+    )
+
+    is_hidden: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false")
     )
 
     created_at: Mapped[datetime] = mapped_column(
