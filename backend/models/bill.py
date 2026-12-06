@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from decimal import Decimal
 
@@ -27,6 +26,10 @@ class Bill(Base):
             "status IN ('open', 'paid', 'cancelled')",
             name="bills_status_check"
         ),
+        CheckConstraint(
+            "discount_percent >= 0 AND discount_percent <= 100",
+            name="bills_discount_percent_check"
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -54,6 +57,12 @@ class Bill(Base):
         String(20),
         nullable=False,
         server_default=text("'open'")
+    )
+
+    discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        nullable=False,
+        server_default=text("0")
     )
 
     created_at: Mapped[datetime] = mapped_column(
