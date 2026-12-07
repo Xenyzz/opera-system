@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -16,6 +15,14 @@ class BillCreate(BaseModel):
 
     discount_percent: Decimal = Field(
         default=Decimal("0"),
+        ge=0,
+        le=100,
+        decimal_places=2
+    )
+
+
+class BillDiscountUpdate(BaseModel):
+    discount_percent: Decimal = Field(
         ge=0,
         le=100,
         decimal_places=2
@@ -123,6 +130,9 @@ class BillResponse(BaseModel):
     discount_percent: Decimal
     created_at: datetime
 
+    paid_at: datetime | None = None
+    paid_by: int | None = None
+
     items: list[BillItemResponse]
 
     subtotal: Decimal
@@ -143,9 +153,9 @@ class BillItemUpdate(BaseModel):
 
     waiter_comment: str | None = None
 
-    # Если поле не передано — вариация не меняется.
-    # Если передано null — вариация сбрасывается.
-    # Если передан ID — устанавливается новая вариация.
+    # Поле не передано — вариация не меняется.
+    # Передано null — вариация сбрасывается.
+    # Передан ID — устанавливается новая вариация.
     variant_id: int | None = Field(
         default=None,
         gt=0

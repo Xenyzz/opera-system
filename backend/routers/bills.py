@@ -1,4 +1,3 @@
-
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -19,7 +18,8 @@ from schemas.bill import (
     BillItemCreate,
     BillResponse,
     BillItemResponse,
-    BillItemUpdate
+    BillItemUpdate,
+    BillDiscountUpdate
 )
 
 
@@ -100,11 +100,57 @@ def serialize_bill(
         "status": bill.status,
         "discount_percent": bill.discount_percent,
         "created_at": bill.created_at,
+        "paid_at": bill.paid_at,
+        "paid_by": bill.paid_by,
         "items": items,
         "subtotal": subtotal,
         "discount_amount": discount_amount,
         "total": total
     }
+
+
+# ==========================================
+# ОБНОВЛЕНИЕ СТАТУСА СТОЛА
+# ==========================================
+
+def refresh_table_status(
+    db: Session,
+    table_id: int
+):
+    table = (
+        db.query(RestaurantTable)
+        .filter(
+            RestaurantTable.id == table_id
+        )
+        .with_for_update()
+        .first()
+    )
+
+    if table is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Table not found"
+        )
+
+    bill_statuses = (
+        db.query(Bill.status)
+        .filter(
+            Bill.table_id == table_id
+        )
+        .all()
+    )
+
+    statuses = {
+        row[0]
+        for row in bill_statuses
+    }
+
+    if "open" in statuses:
+        table.status = "occupied"
+    elif "paid" in statuses:
+        table.status = "paid"
+    else:
+        table.status = "free"
 
 
 # ==========================================
@@ -304,7 +350,6 @@ def add_bill_item(
         target_station = menu_item.item_type
         unit_price = menu_item.price
 
-        # Время ожидания берётся из меню.
         wait_minutes = menu_item.wait_minutes
 
         variant_name = None
@@ -454,36 +499,19 @@ def update_bill_item(
             exclude_unset=True
         )
 
-        # ----------------------------------
-        # ИЗМЕНЕНИЕ КОЛИЧЕСТВА
-        # ----------------------------------
-
         if "quantity" in update_data:
             item.quantity = update_data["quantity"]
-
-        # ----------------------------------
-        # ИЗМЕНЕНИЕ КАРТЫ / ПОДАЧИ
-        # ----------------------------------
 
         if "course_number" in update_data:
             item.course_number = update_data["course_number"]
 
-        # ----------------------------------
-        # ИЗМЕНЕНИЕ КОММЕНТАРИЯ
-        # ----------------------------------
-
         if "waiter_comment" in update_data:
             item.waiter_comment = update_data["waiter_comment"]
-
-        # ----------------------------------
-        # ИЗМЕНЕНИЕ ВАРИАЦИИ
-        # ----------------------------------
 
         if "variant_id" in update_data:
 
             new_variant_id = update_data["variant_id"]
 
-            # Ручная позиция не может иметь вариацию.
             if item.menu_item_id is None:
                 if new_variant_id is not None:
                     raise HTTPException(
@@ -506,14 +534,12 @@ def update_bill_item(
                         detail="Original menu item not found"
                     )
 
-                # Сброс вариации.
                 if new_variant_id is None:
 
                     item.variant_id = None
                     item.variant_name = None
                     item.unit_price = menu_item.price
 
-                # Установка новой вариации.
                 else:
 
                     variant = (
@@ -613,8 +639,6 @@ def delete_bill_item(
         )
 
     try:
-        # Не удаляем запись физически.
-        # Она понадобится для сравнения при повторной отправке.
         item.is_deleted = True
 
         db.commit()
@@ -625,6 +649,129 @@ def delete_bill_item(
         raise HTTPException(
             status_code=500,
             detail="Could not delete bill item"
+        )
+
+    return serialize_bill(db, bill)
+
+
+# ==========================================
+# ИЗМЕНЕНИЕ СКИДКИ
+# ==========================================
+
+@router.patch(
+    "/{bill_id}/discount",
+    response_model=BillResponse
+)
+def update_bill_discount(
+    bill_id: int,
+    data: BillDiscountUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "waiter")
+    )
+):
+    bill = (
+        db.query(Bill)
+        .filter(
+            Bill.id == bill_id
+        )
+        .with_for_update()
+        .first()
+    )
+
+    if bill is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Bill not found"
+        )
+
+    if bill.status != "open":
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot change discount of a bill that is not open"
+        )
+
+    try:
+        # Новое значение полностью заменяет старое.
+        bill.discount_percent = data.discount_percent
+
+        db.commit()
+        db.refresh(bill)
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not update bill discount"
+        )
+
+    return serialize_bill(db, bill)
+
+
+# ==========================================
+# ОПЛАТА ЧЕКА
+# ==========================================
+
+@router.patch(
+    "/{bill_id}/pay",
+    response_model=BillResponse
+)
+def pay_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "waiter")
+    )
+):
+    bill = (
+        db.query(Bill)
+        .filter(
+            Bill.id == bill_id
+        )
+        .with_for_update()
+        .first()
+    )
+
+    if bill is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Bill not found"
+        )
+
+    if bill.status != "open":
+        raise HTTPException(
+            status_code=400,
+            detail="Bill is not open or has already been paid"
+        )
+
+    try:
+        bill.status = "paid"
+        bill.paid_at = func.now()
+        bill.paid_by = current_user.id
+
+        # Сначала применяем статус чека в транзакции,
+        # затем пересчитываем статус всего стола.
+        db.flush()
+
+        refresh_table_status(
+            db,
+            bill.table_id
+        )
+
+        db.commit()
+        db.refresh(bill)
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not pay bill"
         )
 
     return serialize_bill(db, bill)

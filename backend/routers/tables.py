@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from database import get_db
 from models.restaurant_table import RestaurantTable
+from models.bill import Bill
 from routers.auth import require_roles
 from schemas.tables import TableResponse
 
@@ -12,6 +14,10 @@ router = APIRouter(
     tags=["Tables"]
 )
 
+
+# ==========================================
+# ПОЛУЧЕНИЕ ВСЕХ СТОЛОВ
+# ==========================================
 
 @router.get(
     "",
@@ -38,3 +44,73 @@ def get_tables(
         }
         for table in tables
     ]
+
+
+# ==========================================
+# ОСВОБОЖДЕНИЕ СТОЛА
+# ==========================================
+
+@router.patch(
+    "/{table_id}/release",
+    response_model=TableResponse
+)
+def release_table(
+    table_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(
+        require_roles("admin", "waiter")
+    )
+):
+    table = (
+        db.query(RestaurantTable)
+        .filter(
+            RestaurantTable.id == table_id
+        )
+        .with_for_update()
+        .first()
+    )
+
+    if table is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Table not found"
+        )
+
+    # Нельзя освободить стол, пока на нём есть
+    # хотя бы один неоплаченный чек.
+    open_bill = (
+        db.query(Bill)
+        .filter(
+            Bill.table_id == table_id,
+            Bill.status == "open"
+        )
+        .first()
+    )
+
+    if open_bill is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot release a table with open bills"
+        )
+
+    try:
+        table.status = "free"
+        table.updated_at = func.now()
+
+        db.commit()
+        db.refresh(table)
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not release table"
+        )
+
+    return {
+        "id": table.id,
+        "table_number": table.table_number,
+        "status": table.status,
+        "updated_at": table.updated_at
+    }

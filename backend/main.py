@@ -6,7 +6,7 @@ from sqlalchemy import text, inspect
 from database import get_db, engine, Base
 import models
 
-from routers import auth, admin, tables, bills, production
+from routers import auth, admin, tables, bills, production, menu
 
 
 app = FastAPI(
@@ -25,6 +25,7 @@ app.include_router(admin.router)
 app.include_router(tables.router)
 app.include_router(bills.router)
 app.include_router(production.router)
+app.include_router(menu.router)
 
 
 # ==========================================
