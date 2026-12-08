@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from decimal import Decimal
 
@@ -72,6 +73,11 @@ class Bill(Base):
         server_default=text("now()")
     )
 
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
     paid_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True
@@ -88,9 +94,9 @@ class BillItem(Base):
     __tablename__ = "bill_items"
 
     is_deleted: Mapped[bool] = mapped_column(
-    Boolean,
-    nullable=False,
-    server_default=text("false")
+        Boolean,
+        nullable=False,
+        server_default=text("false")
     )
 
     __table_args__ = (

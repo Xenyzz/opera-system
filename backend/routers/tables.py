@@ -94,8 +94,10 @@ def release_table(
         )
 
     try:
-        table.status = "free"
-        table.updated_at = func.now()
+        # Не трогаем updated_at, если стол уже свободен.
+        if table.status != "free":
+            table.status = "free"
+            table.updated_at = func.now()
 
         db.commit()
         db.refresh(table)

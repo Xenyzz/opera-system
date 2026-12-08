@@ -100,6 +100,7 @@ def serialize_bill(
         "status": bill.status,
         "discount_percent": bill.discount_percent,
         "created_at": bill.created_at,
+        "sent_at": bill.sent_at,
         "paid_at": bill.paid_at,
         "paid_by": bill.paid_by,
         "items": items,
@@ -146,11 +147,15 @@ def refresh_table_status(
     }
 
     if "open" in statuses:
-        table.status = "occupied"
+        new_status = "occupied"
     elif "paid" in statuses:
-        table.status = "paid"
+        new_status = "paid"
     else:
-        table.status = "free"
+        new_status = "free"
+
+    if table.status != new_status:
+        table.status = new_status
+        table.updated_at = func.now()
 
 
 # ==========================================
@@ -193,7 +198,9 @@ def create_bill(
     try:
         db.add(bill)
 
-        table.status = "occupied"
+        if table.status != "occupied":
+            table.status = "occupied"
+            table.updated_at = func.now()
 
         db.commit()
         db.refresh(bill)
@@ -743,6 +750,22 @@ def pay_bill(
         raise HTTPException(
             status_code=400,
             detail="Bill is not open or has already been paid"
+        )
+
+    # Нельзя оплачивать чек, в котором нет активных позиций.
+    active_items_count = (
+        db.query(BillItem)
+        .filter(
+            BillItem.bill_id == bill.id,
+            BillItem.is_deleted.is_(False)
+        )
+        .count()
+    )
+
+    if active_items_count == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot pay an empty bill"
         )
 
     try:

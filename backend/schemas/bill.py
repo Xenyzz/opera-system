@@ -1,3 +1,4 @@
+
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -130,6 +131,8 @@ class BillResponse(BaseModel):
     discount_percent: Decimal
     created_at: datetime
 
+    sent_at: datetime | None = None
+
     paid_at: datetime | None = None
     paid_by: int | None = None
 
@@ -153,9 +156,6 @@ class BillItemUpdate(BaseModel):
 
     waiter_comment: str | None = None
 
-    # Поле не передано — вариация не меняется.
-    # Передано null — вариация сбрасывается.
-    # Передан ID — устанавливается новая вариация.
     variant_id: int | None = Field(
         default=None,
         gt=0

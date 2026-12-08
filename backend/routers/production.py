@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -276,6 +275,11 @@ def send_bill_to_production(
             if station_changed:
                 production_order.is_hidden = False
                 production_order.updated_at = now
+
+        # Время первой отправки фиксируется один раз.
+        # Повторные синхронизации sent_at не перезаписывают.
+        if active_bill_items and bill.sent_at is None:
+            bill.sent_at = now
 
         db.commit()
 
