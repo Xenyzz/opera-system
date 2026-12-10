@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 
+from models.bill import Bill, BillItem
 from models.restaurant_table import RestaurantTable
 
 
@@ -149,6 +151,65 @@ def test_tables_require_auth_and_are_sorted(client, db_session, users, auth_head
     )
     assert response.status_code == 200
     assert [table["table_number"] for table in response.json()] == [1, 4]
+
+
+def _create_bill(db_session, user, *, status="open", with_item=False):
+    table = RestaurantTable(
+        table_number=7,
+        status="occupied" if status == "open" else "paid",
+        updated_at=datetime.now(timezone.utc),
+    )
+    db_session.add(table)
+    db_session.flush()
+    bill = Bill(table_id=table.id, created_by=user.id, status=status)
+    db_session.add(bill)
+    db_session.flush()
+    if with_item:
+        db_session.add(BillItem(
+            bill_id=bill.id,
+            added_by=user.id,
+            item_name="Soup",
+            unit_price=Decimal("12.50"),
+            quantity=1,
+            target_station="kitchen",
+        ))
+        db_session.flush()
+    db_session.commit()
+    return table, bill
+
+
+def test_delete_empty_open_bill_updates_table_status(client, db_session, users, auth_headers):
+    table, bill = _create_bill(db_session, users["waiter"])
+    response = client.delete(
+        f"/bills/{bill.id}",
+        headers=auth_headers("waiter", "waiter-pass-123"),
+    )
+    assert response.status_code == 204
+    assert db_session.get(Bill, bill.id) is None
+    db_session.refresh(table)
+    assert table.status == "free"
+
+
+def test_cannot_delete_open_bill_with_item(client, db_session, users, auth_headers):
+    _table, bill = _create_bill(db_session, users["waiter"], with_item=True)
+    response = client.delete(
+        f"/bills/{bill.id}",
+        headers=auth_headers("waiter", "waiter-pass-123"),
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Cannot delete a bill that has items"
+    assert db_session.get(Bill, bill.id) is not None
+
+
+def test_cannot_delete_paid_bill(client, db_session, users, auth_headers):
+    _table, bill = _create_bill(db_session, users["waiter"], status="paid")
+    response = client.delete(
+        f"/bills/{bill.id}",
+        headers=auth_headers("waiter", "waiter-pass-123"),
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Only open bills can be deleted"
+    assert db_session.get(Bill, bill.id) is not None
 
 
 def test_db_check_uses_injected_session(client, db_session, monkeypatch):

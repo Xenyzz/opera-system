@@ -1,6 +1,6 @@
 from decimal import Decimal, ROUND_HALF_UP
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -292,6 +292,66 @@ def get_bill(
         )
 
     return serialize_bill(db, bill)
+
+
+# ==========================================
+# УДАЛЕНИЕ ПУСТОГО ЧЕКА
+# ==========================================
+
+@router.delete(
+    "/{bill_id}",
+    status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_empty_bill(
+    bill_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("waiter")
+    )
+):
+    bill = (
+        db.query(Bill)
+        .filter(Bill.id == bill_id)
+        .with_for_update()
+        .first()
+    )
+
+    if bill is None:
+        raise HTTPException(status_code=404, detail="Bill not found")
+
+    if bill.status != "open":
+        raise HTTPException(
+            status_code=400,
+            detail="Only open bills can be deleted"
+        )
+
+    # Count soft-deleted rows too: bill_items.bill_id has an ON DELETE RESTRICT
+    # foreign key, and a bill with any item history is not an empty bill.
+    item_count = (
+        db.query(BillItem)
+        .filter(BillItem.bill_id == bill.id)
+        .count()
+    )
+    if item_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete a bill that has items"
+        )
+
+    table_id = bill.table_id
+    try:
+        db.delete(bill)
+        db.flush()
+        refresh_table_status(db, table_id)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Could not delete bill")
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ==========================================
