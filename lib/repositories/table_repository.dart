@@ -16,4 +16,12 @@ class TableRepository {
         .toList()
       ..sort((a, b) => a.tableNumber.compareTo(b.tableNumber));
   }
+
+  Future<RestaurantTable> releaseTable(int tableId) async {
+    final response = await _api.patch('/tables/$tableId/release');
+    if (response is! Map<String, dynamic>) {
+      throw const ApiException('Invalid table release response from server.');
+    }
+    return RestaurantTable.fromJson(response);
+  }
 }

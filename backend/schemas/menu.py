@@ -16,6 +16,8 @@ class MenuItemCreate(BaseModel):
     )
 
     item_type: Literal["kitchen", "bar"]
+    category_id: int | None = Field(default=None, gt=0)
+    pricing_mode: Literal["fixed", "per_50ml"] = "fixed"
 
     wait_minutes: int | None = Field(
         default=None,
@@ -39,6 +41,8 @@ class MenuItemUpdate(BaseModel):
     )
 
     item_type: Literal["kitchen", "bar"] | None = None
+    category_id: int | None = Field(default=None, gt=0)
+    pricing_mode: Literal["fixed", "per_50ml"] | None = None
 
     wait_minutes: int | None = Field(
         default=None,
@@ -52,7 +56,7 @@ class MenuItemUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided")
 
-        for field in ("name", "price", "item_type", "is_active"):
+        for field in ("name", "price", "item_type", "pricing_mode", "is_active"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
 
@@ -115,8 +119,22 @@ class MenuItemResponse(BaseModel):
     description: str | None
     price: Decimal
     item_type: str
+    category_id: int | None
+    pricing_mode: str
     wait_minutes: int | None
     is_active: bool
     created_at: datetime
     updated_at: datetime
     variants: list[MenuVariantResponse] = []
+
+
+class MenuCategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    slug: str
+    name: str
+    parent_id: int | None
+    sort_order: int
+    is_active: bool
+    created_at: datetime

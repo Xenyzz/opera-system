@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -7,6 +8,7 @@ from sqlalchemy import func
 from database import get_db
 
 from models.bill import Bill, BillItem
+from models.production_order import OrderItem, ProductionOrder
 from models.restaurant_table import RestaurantTable
 from models.menu import MenuItem, MenuVariant
 from models.user import User
@@ -32,6 +34,21 @@ router = APIRouter(
 CENT = Decimal("0.01")
 
 
+def calculate_item_total(item: BillItem) -> Decimal:
+    if item.pricing_mode == "per_50ml":
+        unit_rate = item.price_per_50ml * Decimal(item.volume_ml) / Decimal("50")
+        total = unit_rate * item.quantity
+    else:
+        total = item.unit_price * item.quantity
+    return total.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def price_for_volume(price_per_50ml: Decimal, volume_ml: int) -> Decimal:
+    return (
+        price_per_50ml * Decimal(volume_ml) / Decimal("50")
+    ).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
 # ==========================================
 # РАСЧЁТ СУММЫ ЧЕКА
 # ==========================================
@@ -42,7 +59,7 @@ def calculate_bill(
 ):
     subtotal = sum(
         (
-            item.unit_price * item.quantity
+            calculate_item_total(item)
             for item in items
         ),
         Decimal("0.00")
@@ -103,7 +120,16 @@ def serialize_bill(
         "sent_at": bill.sent_at,
         "paid_at": bill.paid_at,
         "paid_by": bill.paid_by,
-        "items": items,
+        "items": [
+            {
+                **{
+                    column.name: getattr(item, column.name)
+                    for column in BillItem.__table__.columns
+                },
+                "line_total": calculate_item_total(item),
+            }
+            for item in items
+        ],
         "subtotal": subtotal,
         "discount_amount": discount_amount,
         "total": total
@@ -248,7 +274,8 @@ def get_table_bills(
     bills = (
         db.query(Bill)
         .filter(
-            Bill.table_id == table_id
+            Bill.table_id == table_id,
+            Bill.status != "cancelled"
         )
         .order_by(
             Bill.created_at.desc()
@@ -325,22 +352,54 @@ def delete_empty_bill(
             detail="Only open bills can be deleted"
         )
 
-    # Count soft-deleted rows too: bill_items.bill_id has an ON DELETE RESTRICT
-    # foreign key, and a bill with any item history is not an empty bill.
-    item_count = (
+    active_item_count = (
         db.query(BillItem)
-        .filter(BillItem.bill_id == bill.id)
+        .filter(
+            BillItem.bill_id == bill.id,
+            BillItem.is_deleted.is_(False)
+        )
         .count()
     )
-    if item_count > 0:
+    if active_item_count > 0:
         raise HTTPException(
             status_code=400,
             detail="Cannot delete a bill that has items"
         )
 
-    table_id = bill.table_id
     try:
-        db.delete(bill)
+        table_id = bill.table_id
+        has_item_history = db.query(BillItem.id).filter(
+            BillItem.bill_id == bill.id
+        ).first() is not None
+        has_production_history = db.query(ProductionOrder.id).filter(
+            ProductionOrder.bill_id == bill.id
+        ).first() is not None
+
+        if has_item_history or has_production_history:
+            # Keep rows referenced by RESTRICT foreign keys and preserve the
+            # audit trail. This mirrors the cancellation state used by the
+            # production sync endpoint when a waiter deletes a sent item.
+            production_rows = (
+                db.query(OrderItem, ProductionOrder)
+                .join(
+                    ProductionOrder,
+                    OrderItem.production_order_id == ProductionOrder.id
+                )
+                .filter(ProductionOrder.bill_id == bill.id)
+                .with_for_update()
+                .all()
+            )
+            now = datetime.now(timezone.utc)
+            for production_item, production_order in production_rows:
+                if not production_item.is_cancelled:
+                    production_item.is_cancelled = True
+                    production_item.is_hidden = False
+                    production_order.is_hidden = False
+                    production_order.updated_at = now
+            bill.status = "cancelled"
+        else:
+            db.delete(bill)
+
         db.flush()
         refresh_table_status(db, table_id)
         db.commit()
@@ -416,6 +475,23 @@ def add_bill_item(
         item_name = menu_item.name
         target_station = menu_item.item_type
         unit_price = menu_item.price
+        pricing_mode = menu_item.pricing_mode
+        volume_ml = data.volume_ml
+        price_per_50ml = None
+
+        if pricing_mode == "per_50ml":
+            if volume_ml is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="volume_ml is required for this menu item"
+                )
+            price_per_50ml = menu_item.price
+            unit_price = price_for_volume(price_per_50ml, volume_ml)
+        elif volume_ml is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="volume_ml is only allowed for volume-priced menu items"
+            )
 
         wait_minutes = menu_item.wait_minutes
 
@@ -444,7 +520,11 @@ def add_bill_item(
             variant_name = variant.name
 
             if variant.price_override is not None:
-                unit_price = variant.price_override
+                if pricing_mode == "per_50ml":
+                    price_per_50ml = variant.price_override
+                    unit_price = price_for_volume(price_per_50ml, volume_ml)
+                else:
+                    unit_price = variant.price_override
 
         menu_item_id = menu_item.id
 
@@ -457,6 +537,9 @@ def add_bill_item(
         item_name = data.custom_name.strip()
         target_station = data.target_station
         unit_price = data.custom_price
+        pricing_mode = "fixed"
+        volume_ml = None
+        price_per_50ml = None
 
         wait_minutes = None
 
@@ -482,6 +565,9 @@ def add_bill_item(
         item_name=item_name,
         variant_name=variant_name,
         unit_price=unit_price,
+        pricing_mode=pricing_mode,
+        volume_ml=volume_ml,
+        price_per_50ml=price_per_50ml,
         quantity=data.quantity,
         course_number=data.course_number,
         wait_minutes=wait_minutes,
@@ -569,6 +655,18 @@ def update_bill_item(
         if "quantity" in update_data:
             item.quantity = update_data["quantity"]
 
+        if "volume_ml" in update_data:
+            if item.pricing_mode != "per_50ml":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only volume-priced items can change volume"
+                )
+            item.volume_ml = update_data["volume_ml"]
+            item.unit_price = price_for_volume(
+                item.price_per_50ml,
+                item.volume_ml
+            )
+
         if "course_number" in update_data:
             item.course_number = update_data["course_number"]
 
@@ -605,7 +703,14 @@ def update_bill_item(
 
                     item.variant_id = None
                     item.variant_name = None
-                    item.unit_price = menu_item.price
+                    if item.pricing_mode == "per_50ml":
+                        item.price_per_50ml = menu_item.price
+                        item.unit_price = price_for_volume(
+                            item.price_per_50ml,
+                            item.volume_ml
+                        )
+                    else:
+                        item.unit_price = menu_item.price
 
                 else:
 
@@ -629,9 +734,23 @@ def update_bill_item(
                     item.variant_name = variant.name
 
                     if variant.price_override is not None:
-                        item.unit_price = variant.price_override
+                        if item.pricing_mode == "per_50ml":
+                            item.price_per_50ml = variant.price_override
+                            item.unit_price = price_for_volume(
+                                item.price_per_50ml,
+                                item.volume_ml
+                            )
+                        else:
+                            item.unit_price = variant.price_override
                     else:
-                        item.unit_price = menu_item.price
+                        if item.pricing_mode == "per_50ml":
+                            item.price_per_50ml = menu_item.price
+                            item.unit_price = price_for_volume(
+                                item.price_per_50ml,
+                                item.volume_ml
+                            )
+                        else:
+                            item.unit_price = menu_item.price
 
         db.commit()
         db.refresh(item)

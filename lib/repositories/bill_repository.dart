@@ -34,12 +34,14 @@ class BillRepository {
     required MenuItem menuItem,
     MenuVariant? variant,
     required int quantity,
+    int? volumeMl,
     int? courseNumber,
     String? comment,
   }) async {
     final body = <String, dynamic>{
       'menu_item_id': menuItem.id,
       'quantity': quantity,
+      if (volumeMl != null) 'volume_ml': volumeMl,
       'course_number': courseNumber,
       'waiter_comment': comment,
     };

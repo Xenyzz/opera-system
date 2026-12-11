@@ -78,19 +78,19 @@ def release_table(
 
     # Нельзя освободить стол, пока на нём есть
     # хотя бы один неоплаченный чек.
-    open_bill = (
+    unpaid_bill = (
         db.query(Bill)
         .filter(
             Bill.table_id == table_id,
-            Bill.status == "open"
+            Bill.status.notin_(("paid", "cancelled"))
         )
         .first()
     )
 
-    if open_bill is not None:
+    if unpaid_bill is not None:
         raise HTTPException(
             status_code=400,
-            detail="Cannot release a table with open bills"
+            detail="Cannot release a table until all bills are paid"
         )
 
     try:

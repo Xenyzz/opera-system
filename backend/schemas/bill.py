@@ -58,6 +58,8 @@ class BillItemCreate(BaseModel):
         gt=0
     )
 
+    volume_ml: int | None = Field(default=None, gt=0)
+
     course_number: int | None = Field(
         default=None,
         gt=0
@@ -97,6 +99,9 @@ class BillItemCreate(BaseModel):
                 "target_station is required for a custom item"
             )
 
+        if custom_item_selected and self.volume_ml is not None:
+            raise ValueError("Custom items cannot use volume pricing")
+
         return self
 
 
@@ -111,7 +116,11 @@ class BillItemResponse(BaseModel):
     variant_name: str | None
 
     unit_price: Decimal
+    pricing_mode: str
+    volume_ml: int | None
+    price_per_50ml: Decimal | None
     quantity: int
+    line_total: Decimal
 
     course_number: int | None
     wait_minutes: int | None
@@ -149,6 +158,8 @@ class BillItemUpdate(BaseModel):
         gt=0
     )
 
+    volume_ml: int | None = Field(default=None, gt=0)
+
     course_number: int | None = Field(
         default=None,
         gt=0
@@ -168,9 +179,8 @@ class BillItemUpdate(BaseModel):
                 "At least one field must be provided"
             )
 
-        if "quantity" in self.model_fields_set and self.quantity is None:
-            raise ValueError(
-                "Quantity cannot be null"
-            )
+        for field in ("quantity", "volume_ml"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
 
         return self

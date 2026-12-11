@@ -97,6 +97,15 @@ class OrderItem(Base):
             "bill_item_id",
             name="order_items_bill_item_id_key"
         ),
+        CheckConstraint(
+            "pricing_mode IN ('fixed', 'per_50ml')",
+            name="order_items_pricing_mode_check"
+        ),
+        CheckConstraint(
+            "(pricing_mode = 'fixed' AND volume_ml IS NULL) "
+            "OR (pricing_mode = 'per_50ml' AND volume_ml IS NOT NULL AND volume_ml > 0)",
+            name="order_items_volume_check"
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -132,6 +141,12 @@ class OrderItem(Base):
         nullable=False
     )
 
+    pricing_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'fixed'")
+    )
+
+    volume_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     course_number: Mapped[int | None] = mapped_column(
         SmallInteger,
         nullable=True
@@ -157,6 +172,12 @@ class OrderItem(Base):
     # Отмена позиции официантом при повторной отправке.
     # Это не статус приготовления.
     is_cancelled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false")
+    )
+
+    is_ready: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         server_default=text("false")

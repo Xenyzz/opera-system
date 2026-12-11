@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from database import get_db
 
-from models.menu import MenuItem, MenuVariant
+from models.menu import MenuCategory, MenuItem, MenuVariant
 
 from routers.auth import require_roles
 
@@ -14,6 +14,7 @@ from schemas.menu import (
     MenuItemCreate,
     MenuItemUpdate,
     MenuItemResponse,
+    MenuCategoryResponse,
     MenuVariantCreate,
     MenuVariantUpdate,
     MenuVariantResponse
@@ -29,6 +30,26 @@ router = APIRouter(
 # ==========================================
 # ПОЛУЧЕНИЕ МЕНЮ
 # ==========================================
+
+@router.get(
+    "/categories",
+    response_model=list[MenuCategoryResponse]
+)
+def get_menu_categories(
+    include_inactive: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("admin", "waiter"))
+):
+    if include_inactive and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only administrators can view inactive menu categories"
+        )
+    query = db.query(MenuCategory)
+    if not include_inactive:
+        query = query.filter(MenuCategory.is_active.is_(True))
+    return query.order_by(MenuCategory.sort_order, MenuCategory.id).all()
+
 
 @router.get(
     "/items",
@@ -91,11 +112,18 @@ def create_menu_item(
         require_roles("admin")
     )
 ):
+    if data.category_id is not None and db.query(MenuCategory.id).filter(
+        MenuCategory.id == data.category_id
+    ).first() is None:
+        raise HTTPException(status_code=404, detail="Menu category not found")
+
     item = MenuItem(
         name=data.name.strip(),
         description=data.description,
         price=data.price,
         item_type=data.item_type,
+        category_id=data.category_id,
+        pricing_mode=data.pricing_mode,
         wait_minutes=data.wait_minutes
     )
 
@@ -155,6 +183,11 @@ def update_menu_item(
     update_data = data.model_dump(
         exclude_unset=True
     )
+
+    if update_data.get("category_id") is not None and db.query(MenuCategory.id).filter(
+        MenuCategory.id == update_data["category_id"]
+    ).first() is None:
+        raise HTTPException(status_code=404, detail="Menu category not found")
 
     if "name" in update_data:
         update_data["name"] = update_data["name"].strip()

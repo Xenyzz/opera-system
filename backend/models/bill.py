@@ -124,6 +124,16 @@ class BillItem(Base):
             "menu_item_id IS NOT NULL OR variant_id IS NULL",
             name="bill_items_variant_check"
         ),
+        CheckConstraint(
+            "pricing_mode IN ('fixed', 'per_50ml')",
+            name="bill_items_pricing_mode_check"
+        ),
+        CheckConstraint(
+            "(pricing_mode = 'fixed' AND volume_ml IS NULL AND price_per_50ml IS NULL) "
+            "OR (pricing_mode = 'per_50ml' AND volume_ml IS NOT NULL AND volume_ml > 0 "
+            "AND price_per_50ml IS NOT NULL AND price_per_50ml >= 0)",
+            name="bill_items_volume_price_check"
+        ),
     )
 
     id: Mapped[int] = mapped_column(
@@ -169,6 +179,16 @@ class BillItem(Base):
     unit_price: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False
+    )
+
+    pricing_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'fixed'")
+    )
+
+    volume_ml: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    price_per_50ml: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2), nullable=True
     )
 
     quantity: Mapped[int] = mapped_column(

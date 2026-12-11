@@ -20,6 +20,7 @@ class BillProvider extends ChangeNotifier {
   String? _errorMessage;
   int _tableLoadVersion = 0;
   int? _billLoadingId;
+  int? _loadedTableId;
 
   List<Bill> get tableBills => _tableBills;
   Bill? get bill => _bill;
@@ -28,10 +29,14 @@ class BillProvider extends ChangeNotifier {
   bool get isCreating => _isCreating;
   bool get isSending => _isSending;
   String? get errorMessage => _errorMessage;
+  bool hasLoadedBillsFor(int tableId) => _loadedTableId == tableId;
 
   Future<void> loadTableBills(int tableId) async {
     if (_isLoadingTableBills && _tableId == tableId) return;
-    if (_tableId != tableId) _tableBills = const [];
+    if (_tableId != tableId) {
+      _tableBills = const [];
+      _loadedTableId = null;
+    }
     final version = ++_tableLoadVersion;
     _tableId = tableId;
     _isLoadingTableBills = true;
@@ -39,7 +44,10 @@ class BillProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final bills = await _repository.getTableBills(tableId);
-      if (version == _tableLoadVersion) _tableBills = bills;
+      if (version == _tableLoadVersion) {
+        _tableBills = bills;
+        _loadedTableId = tableId;
+      }
     } catch (error) {
       if (version == _tableLoadVersion) _errorMessage = error.toString();
     } finally {
@@ -94,9 +102,9 @@ class BillProvider extends ChangeNotifier {
   }
 
   Future<bool> addMenuItem({required MenuItem item, MenuVariant? variant,
-    required int quantity, int? courseNumber, String? comment}) => _mutate(
+    required int quantity, int? volumeMl, int? courseNumber, String? comment}) => _mutate(
         () => _repository.addMenuItem(billId: _requiredBillId, menuItem: item,
-          variant: variant, quantity: quantity, courseNumber: courseNumber, comment: comment));
+          variant: variant, quantity: quantity, volumeMl: volumeMl, courseNumber: courseNumber, comment: comment));
 
   Future<bool> addCustomItem({required String name, required double price,
     required int quantity, required String station, int? courseNumber, String? comment}) => _mutate(

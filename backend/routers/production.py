@@ -11,6 +11,7 @@ from models.user import User
 
 from routers.auth import require_roles
 from schemas.production_order import (
+    ProductionItemReadyUpdate,
     ProductionOrderResponse,
     ProductionSyncResponse
 )
@@ -33,6 +34,8 @@ def item_snapshot_matches(
         production_item.item_name == bill_item.item_name
         and production_item.variant_name == bill_item.variant_name
         and production_item.quantity == bill_item.quantity
+        and production_item.pricing_mode == bill_item.pricing_mode
+        and production_item.volume_ml == bill_item.volume_ml
         and production_item.course_number == bill_item.course_number
         and production_item.wait_minutes == bill_item.wait_minutes
         and production_item.waiter_comment == bill_item.waiter_comment
@@ -46,9 +49,27 @@ def copy_bill_item(
     production_item.item_name = bill_item.item_name
     production_item.variant_name = bill_item.variant_name
     production_item.quantity = bill_item.quantity
+    production_item.pricing_mode = bill_item.pricing_mode
+    production_item.volume_ml = bill_item.volume_ml
     production_item.course_number = bill_item.course_number
     production_item.wait_minutes = bill_item.wait_minutes
     production_item.waiter_comment = bill_item.waiter_comment
+
+
+def serialize_production_order(
+    production_order: ProductionOrder,
+    table: RestaurantTable,
+    items: list[OrderItem]
+):
+    return {
+        "id": production_order.id,
+        "bill_id": production_order.bill_id,
+        "table_number": table.table_number,
+        "order_type": production_order.order_type,
+        "created_at": production_order.created_at,
+        "updated_at": production_order.updated_at,
+        "items": items
+    }
 
 
 @router.post(
@@ -194,6 +215,7 @@ def send_bill_to_production(
                 continue
 
             production_order = orders_by_station.get(station)
+            production_order_created = False
 
             if production_order is None:
                 production_order = ProductionOrder(
@@ -205,6 +227,7 @@ def send_bill_to_production(
 
                 db.add(production_order)
                 db.flush()
+                production_order_created = True
 
                 orders_by_station[station] = production_order
 
@@ -227,6 +250,8 @@ def send_bill_to_production(
                         item_name=bill_item.item_name,
                         variant_name=bill_item.variant_name,
                         quantity=bill_item.quantity,
+                        pricing_mode=bill_item.pricing_mode,
+                        volume_ml=bill_item.volume_ml,
                         course_number=bill_item.course_number,
                         wait_minutes=bill_item.wait_minutes,
                         waiter_comment=bill_item.waiter_comment,
@@ -263,6 +288,7 @@ def send_bill_to_production(
                     )
 
                     production_item.is_cancelled = False
+                    production_item.is_ready = False
 
                     # Изменённая позиция снова появляется
                     # у соответствующего подразделения.
@@ -274,7 +300,8 @@ def send_bill_to_production(
             # Если были изменения, показываем заказ снова.
             if station_changed:
                 production_order.is_hidden = False
-                production_order.updated_at = now
+                if not production_order_created:
+                    production_order.updated_at = now
 
         # Время первой отправки фиксируется один раз.
         # Повторные синхронизации sent_at не перезаписывают.
@@ -360,20 +387,102 @@ def get_production_orders(
         )
 
         # Не показываем пустые заказы.
-        if not items:
+        if not items or all(item.is_ready for item in items):
             continue
 
-        response.append({
-            "id": production_order.id,
-            "bill_id": bill.id,
-            "table_number": table.table_number,
-            "order_type": production_order.order_type,
-            "created_at": production_order.created_at,
-            "updated_at": production_order.updated_at,
-            "items": items
-        })
+        response.append(serialize_production_order(production_order, table, items))
 
     return response
+
+
+@router.get(
+    "/history",
+    response_model=list[ProductionOrderResponse]
+)
+def get_production_history(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("kitchen", "bar")
+    )
+):
+    station = current_user.role
+    orders = (
+        db.query(ProductionOrder, RestaurantTable)
+        .join(Bill, ProductionOrder.bill_id == Bill.id)
+        .join(RestaurantTable, Bill.table_id == RestaurantTable.id)
+        .filter(
+            ProductionOrder.order_type == station,
+            ProductionOrder.is_hidden.is_(False)
+        )
+        .order_by(ProductionOrder.created_at.desc())
+        .all()
+    )
+
+    response = []
+    for production_order, table in orders:
+        items = (
+            db.query(OrderItem)
+            .filter(
+                OrderItem.production_order_id == production_order.id,
+                OrderItem.is_cancelled.is_(False)
+            )
+            .order_by(
+                OrderItem.course_number.nullsfirst(),
+                OrderItem.created_at
+            )
+            .all()
+        )
+        if not items or not all(item.is_ready for item in items):
+            continue
+        response.append(serialize_production_order(production_order, table, items))
+
+    return response
+
+
+@router.patch(
+    "/orders/{order_id}/items/{item_id}/ready"
+)
+def set_production_item_ready(
+    order_id: int,
+    item_id: int,
+    data: ProductionItemReadyUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("kitchen", "bar")
+    )
+):
+    order = (
+        db.query(ProductionOrder)
+        .filter(
+            ProductionOrder.id == order_id,
+            ProductionOrder.order_type == current_user.role
+        )
+        .with_for_update()
+        .first()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Production order not found")
+
+    item = (
+        db.query(OrderItem)
+        .filter(
+            OrderItem.id == item_id,
+            OrderItem.production_order_id == order.id,
+            OrderItem.is_cancelled.is_(False)
+        )
+        .with_for_update()
+        .first()
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Production item not found")
+
+    item.is_ready = data.is_ready
+    db.commit()
+    return {
+        "order_id": order.id,
+        "item_id": item.id,
+        "is_ready": item.is_ready,
+    }
 
 
 @router.patch(

@@ -11,6 +11,7 @@ class TableProvider extends ChangeNotifier {
   final TableRepository _repository;
   List<RestaurantTable> _tables = const [];
   bool _isLoading = false;
+  bool _isReleasing = false;
   bool _hasLoaded = false;
   String? _errorMessage;
   Timer? _timer;
@@ -18,9 +19,11 @@ class TableProvider extends ChangeNotifier {
 
   List<RestaurantTable> get tables => _tables;
   bool get isLoading => _isLoading;
+  bool get isReleasing => _isReleasing;
   bool get hasLoaded => _hasLoaded;
   String? get errorMessage => _errorMessage;
-  int get occupiedCount => _tables.where((table) => table.status.name == 'occupied').length;
+  int get occupiedCount =>
+      _tables.where((table) => table.status.name == 'occupied').length;
 
   Future<void> load({bool showLoading = true}) async {
     if (_isLoading || _disposed) return;
@@ -34,6 +37,26 @@ class TableProvider extends ChangeNotifier {
       _errorMessage = error.toString();
     } finally {
       _isLoading = false;
+      _notifyIfAlive();
+    }
+  }
+
+  Future<bool> releaseTable(int tableId) async {
+    if (_isReleasing || _disposed) return false;
+    _isReleasing = true;
+    _errorMessage = null;
+    _notifyIfAlive();
+    try {
+      final released = await _repository.releaseTable(tableId);
+      _tables = _tables
+          .map((table) => table.id == tableId ? released : table)
+          .toList();
+      return true;
+    } catch (error) {
+      _errorMessage = error.toString();
+      return false;
+    } finally {
+      _isReleasing = false;
       _notifyIfAlive();
     }
   }

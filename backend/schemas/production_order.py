@@ -9,9 +9,12 @@ class ProductionOrderItemResponse(BaseModel):
 
     id: int
     bill_item_id: int
+    is_ready: bool
     item_name: str
     variant_name: str | None
     quantity: int
+    pricing_mode: str
+    volume_ml: int | None
     course_number: int | None
     wait_minutes: int | None
     waiter_comment: str | None
@@ -38,3 +41,7 @@ class ProductionSyncResponse(BaseModel):
     bill_id: int
     message: str
     stations: list[ProductionStationResult]
+
+
+class ProductionItemReadyUpdate(BaseModel):
+    is_ready: bool
