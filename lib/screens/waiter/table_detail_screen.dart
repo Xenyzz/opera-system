@@ -123,6 +123,8 @@ class _TableDetailScreenState extends State<TableDetailScreen> {
     final released = await provider.releaseTable(widget.table.id);
     if (!mounted) return;
     if (released) {
+      await context.read<BillProvider>().loadTableBills(widget.table.id);
+      if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Table released.')));
     } else {

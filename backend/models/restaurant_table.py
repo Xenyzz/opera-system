@@ -51,3 +51,8 @@ class RestaurantTable(Base):
         nullable=False,
         server_default=text("now()")
     )
+
+    released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )

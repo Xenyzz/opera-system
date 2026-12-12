@@ -98,6 +98,7 @@ def release_table(
         if table.status != "free":
             table.status = "free"
             table.updated_at = func.now()
+            table.released_at = func.now()
 
         db.commit()
         db.refresh(table)

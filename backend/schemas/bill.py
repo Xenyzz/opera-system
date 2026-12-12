@@ -152,6 +152,10 @@ class BillResponse(BaseModel):
     total: Decimal
 
 
+class BillHistoryResponse(BillResponse):
+    table_number: int
+
+
 class BillItemUpdate(BaseModel):
     quantity: int | None = Field(
         default=None,

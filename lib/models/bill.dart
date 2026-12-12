@@ -5,6 +5,7 @@ class Bill {
   const Bill({
     required this.id,
     required this.tableId,
+    this.tableNumber,
     required this.createdBy,
     required this.status,
     required this.discountPercent,
@@ -20,6 +21,7 @@ class Bill {
 
   final int id;
   final int tableId;
+  final int? tableNumber;
   final int createdBy;
   final String status;
   final double discountPercent;
@@ -42,6 +44,9 @@ class Bill {
     return Bill(
         id: jsonInt(json, 'id', path: path),
         tableId: jsonInt(json, 'table_id', path: path),
+        tableNumber: json['table_number'] == null
+            ? null
+            : jsonInt(json, 'table_number', path: path),
         createdBy: jsonInt(json, 'created_by', path: path),
         status: json['status'] as String,
         discountPercent: jsonDouble(json, 'discount_percent', path: path),

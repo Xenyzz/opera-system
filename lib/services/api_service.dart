@@ -17,7 +17,10 @@ class ApiException implements Exception {
 class ApiService {
   ApiService({http.Client? client}) : _client = client ?? http.Client();
 
-  static const String baseUrl = 'http://10.0.2.2:8000';
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://100.71.50.101:8000',
+  );
   final http.Client _client;
   String? _token;
   Future<void> Function()? onUnauthorized;

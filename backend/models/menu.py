@@ -60,6 +60,10 @@ class MenuItem(Base):
             name="menu_items_wait_minutes_check"
         ),
         CheckConstraint(
+            "sort_order >= 0",
+            name="menu_items_sort_order_check"
+        ),
+        CheckConstraint(
             "pricing_mode IN ('fixed', 'per_50ml')",
             name="menu_items_pricing_mode_check"
         ),
@@ -97,6 +101,10 @@ class MenuItem(Base):
     )
 
     seed_key: Mapped[str | None] = mapped_column(String(100), nullable=True, unique=True)
+
+    sort_order: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
 
     item_type: Mapped[str] = mapped_column(
         String(20),

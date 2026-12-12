@@ -75,7 +75,7 @@ def get_menu_items(
             MenuItem.is_active.is_(True)
         )
 
-    items = query.order_by(MenuItem.name).all()
+    items = query.order_by(MenuItem.sort_order, MenuItem.id).all()
 
     return [
         {
@@ -124,6 +124,7 @@ def create_menu_item(
         item_type=data.item_type,
         category_id=data.category_id,
         pricing_mode=data.pricing_mode,
+        sort_order=data.sort_order,
         wait_minutes=data.wait_minutes
     )
 

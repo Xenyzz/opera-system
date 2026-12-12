@@ -10,6 +10,7 @@ class BillProvider extends ChangeNotifier {
   final BillRepository _repository;
 
   List<Bill> _tableBills = const [];
+  List<Bill> _historyBills = const [];
   Bill? _bill;
   int? _tableId;
   bool _isLoadingTableBills = false;
@@ -17,12 +18,19 @@ class BillProvider extends ChangeNotifier {
   bool _isMutating = false;
   bool _isCreating = false;
   bool _isSending = false;
+  bool _isLoadingHistory = false;
+  bool _historyLoaded = false;
+  String? _historyError;
   String? _errorMessage;
   int _tableLoadVersion = 0;
   int? _billLoadingId;
   int? _loadedTableId;
 
   List<Bill> get tableBills => _tableBills;
+  List<Bill> get historyBills => _historyBills;
+  bool get isLoadingHistory => _isLoadingHistory;
+  bool get historyLoaded => _historyLoaded;
+  String? get historyError => _historyError;
   Bill? get bill => _bill;
   bool get isLoading => _isLoadingTableBills || _isLoadingBill;
   bool get isMutating => _isMutating;
@@ -30,6 +38,22 @@ class BillProvider extends ChangeNotifier {
   bool get isSending => _isSending;
   String? get errorMessage => _errorMessage;
   bool hasLoadedBillsFor(int tableId) => _loadedTableId == tableId;
+
+  Future<void> loadHistory({bool force = false}) async {
+    if (_isLoadingHistory || (_historyLoaded && !force)) return;
+    _isLoadingHistory = true;
+    _historyError = null;
+    notifyListeners();
+    try {
+      _historyBills = await _repository.getHistory();
+      _historyLoaded = true;
+    } catch (error) {
+      _historyError = error.toString();
+    } finally {
+      _isLoadingHistory = false;
+      notifyListeners();
+    }
+  }
 
   Future<void> loadTableBills(int tableId) async {
     if (_isLoadingTableBills && _tableId == tableId) return;

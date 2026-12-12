@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/table_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common/app_card.dart';
+import 'bill_history_screen.dart';
 import 'table_detail_screen.dart';
 
 class WaiterScreen extends StatefulWidget {
@@ -47,6 +48,15 @@ class _WaiterScreenState extends State<WaiterScreen> {
             Text('\u0421\u0438\u0441\u0442\u0435\u043c\u0430 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u044f \u0440\u0435\u0441\u0442\u043e\u0440\u0430\u043d\u043e\u043c', style: TextStyle(fontSize: 12, color: AppColors.secondaryText)),
           ]),
           actions: [
+            IconButton(
+              tooltip: 'История чеков',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const BillHistoryScreen(),
+                ),
+              ),
+              icon: const Icon(Icons.history),
+            ),
             if (MediaQuery.sizeOf(context).width > 620)
               Padding(
                 padding: const EdgeInsets.only(right: 8),

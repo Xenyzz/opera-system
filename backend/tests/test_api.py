@@ -198,6 +198,7 @@ def test_menu_api_returns_category_and_pricing_mode(
         item_type="bar",
         category_id=category.id,
         pricing_mode="per_50ml",
+        sort_order=4,
         is_active=True,
     )
     db_session.add(menu_item)
@@ -214,6 +215,7 @@ def test_menu_api_returns_category_and_pricing_mode(
     jameson = next(item for item in items.json() if item["id"] == menu_item.id)
     assert jameson["category_id"] == category.id
     assert jameson["pricing_mode"] == "per_50ml"
+    assert jameson["sort_order"] == 4
 
 
 def test_volume_priced_bill_item_and_production_sync(

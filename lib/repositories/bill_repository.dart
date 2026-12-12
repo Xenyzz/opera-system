@@ -19,6 +19,22 @@ class BillRepository {
     }).toList();
   }
 
+  Future<List<Bill>> getHistory() async {
+    final response = await _api.get('/bills/history');
+    if (response is! List) {
+      throw const ApiException('Invalid bill history response from server.');
+    }
+    return response.asMap().entries.map((entry) {
+      final item = entry.value;
+      if (item is! Map<String, dynamic>) {
+        throw FormatException(
+          'Invalid field "bill_history[${entry.key}]": expected an object.',
+        );
+      }
+      return Bill.fromJson(item, path: 'bill_history[${entry.key}]');
+    }).toList();
+  }
+
   Future<Bill> getBill(int billId) async => _parseBill(await _api.get('/bills/$billId'), path: 'bill');
 
   Future<Bill> createBill(int tableId) async => _parseBill(

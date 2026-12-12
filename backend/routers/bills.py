@@ -3,7 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from database import get_db
 
@@ -19,6 +19,7 @@ from schemas.bill import (
     BillCreate,
     BillItemCreate,
     BillResponse,
+    BillHistoryResponse,
     BillItemResponse,
     BillItemUpdate,
     BillDiscountUpdate
@@ -32,6 +33,7 @@ router = APIRouter(
 
 
 CENT = Decimal("0.01")
+WHOLE_CURRENCY_UNIT = Decimal("1")
 
 
 def calculate_item_total(item: BillItem) -> Decimal:
@@ -73,7 +75,7 @@ def calculate_bill(
         * bill.discount_percent
         / Decimal("100")
     ).quantize(
-        CENT,
+        WHOLE_CURRENCY_UNIT,
         rounding=ROUND_HALF_UP
     )
 
@@ -271,21 +273,46 @@ def get_table_bills(
             detail="Table not found"
         )
 
-    bills = (
-        db.query(Bill)
-        .filter(
-            Bill.table_id == table_id,
-            Bill.status != "cancelled"
-        )
-        .order_by(
-            Bill.created_at.desc()
-        )
-        .all()
+    query = db.query(Bill).filter(
+        Bill.table_id == table_id,
+        Bill.status != "cancelled",
     )
+    if table.released_at is not None:
+        query = query.filter(
+            or_(
+                Bill.status != "paid",
+                Bill.created_at > table.released_at,
+            )
+        )
+    bills = query.order_by(Bill.created_at.desc()).all()
 
     return [
         serialize_bill(db, bill)
         for bill in bills
+    ]
+
+
+@router.get(
+    "/history",
+    response_model=list[BillHistoryResponse],
+)
+def get_bill_history(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "waiter")),
+):
+    records = (
+        db.query(Bill, RestaurantTable.table_number)
+        .join(RestaurantTable, Bill.table_id == RestaurantTable.id)
+        .filter(Bill.status == "paid")
+        .order_by(Bill.paid_at.desc(), Bill.id.desc())
+        .all()
+    )
+    return [
+        {
+            **serialize_bill(db, bill),
+            "table_number": table_number,
+        }
+        for bill, table_number in records
     ]
 
 

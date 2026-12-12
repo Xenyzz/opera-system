@@ -10,6 +10,7 @@ class MenuItem {
     required this.itemType,
     required this.categoryId,
     required this.pricingMode,
+    required this.sortOrder,
     required this.waitMinutes,
     required this.isActive,
     required this.variants,
@@ -22,6 +23,7 @@ class MenuItem {
   final String itemType;
   final int? categoryId;
   final String pricingMode;
+  final int sortOrder;
   final int? waitMinutes;
   final bool isActive;
   final List<MenuVariant> variants;
@@ -48,6 +50,9 @@ class MenuItem {
       itemType: json['item_type'] as String,
       categoryId: jsonNullableInt(json, 'category_id', path: path),
       pricingMode: json['pricing_mode'] as String? ?? 'fixed',
+      sortOrder: json['sort_order'] == null
+          ? 0
+          : jsonInt(json, 'sort_order', path: path),
       waitMinutes: jsonNullableInt(json, 'wait_minutes', path: path),
       isActive: json['is_active'] as bool,
       variants: rawVariants
